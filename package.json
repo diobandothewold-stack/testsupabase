@@ -1,0 +1,19 @@
+{
+  "name": "coffee-bakery-pos",
+  "version": "1.0.0",
+  "description": "Espresso Coffee & Bakery POS System with Loyalty Points and Inventory Management",
+  "main": "index.html",
+  "scripts": {
+    "dev": "npx -y serve .",
+    "start": "npx -y serve ."
+  },
+  "keywords": [
+    "pos",
+    "coffee-shop",
+    "bakery",
+    "loyalty-points",
+    "vercel"
+  ],
+  "author": "Espresso POS Team",
+  "license": "MIT"
+}

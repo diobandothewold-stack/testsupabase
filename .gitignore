@@ -1,0 +1,9 @@
+# Node & Environment
+node_modules/
+.DS_Store
+.env
+*.log
+
+# IDE & Editors
+.vscode/
+.idea/

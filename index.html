@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Espresso & Bakery POS - ระบบจัดการร้านกาแฟและสะสมแต้ม</title>
+  <meta name="description" content="ระบบ POS ขายหน้าร้านกาแฟและเบเกอรี่ พร้อมระบบสะสมแต้มสมาชิก สต็อกสินค้า และสรุปยอดขาย">
+  <link rel="stylesheet" href="styles.css">
+  <!-- Supabase JS Client SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Main App Shell -->
+  <div id="app">
+
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar">
+      <div class="brand-header">
+        <div class="brand-icon">☕</div>
+        <div>
+          <h1 class="brand-title">ESPRESSO POS</h1>
+          <p class="brand-subtitle">Coffee & Bakery Cafe</p>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-item active" data-view="pos">
+          <span class="nav-icon">🛒</span>
+          <span class="nav-text">ขายหน้าร้าน (POS)</span>
+        </button>
+
+        <button class="nav-item" data-view="inventory">
+          <span class="nav-icon">🥐</span>
+          <span class="nav-text">คลังเบเกอรี่ (Stock)</span>
+        </button>
+
+        <button class="nav-item" data-view="members">
+          <span class="nav-icon">⭐</span>
+          <span class="nav-text">สมาชิก & สะสมแต้ม</span>
+        </button>
+
+        <button class="nav-item" data-view="reports">
+          <span class="nav-icon">📊</span>
+          <span class="nav-text">รายงานยอดขาย</span>
+        </button>
+      </nav>
+
+      <!-- User Profile Footer -->
+      <div class="user-profile">
+        <div class="user-avatar" id="user-avatar-display">☕</div>
+        <div class="user-info">
+          <div class="user-name" id="user-name-display">พนักงานขาย หน้าร้าน</div>
+          <div class="user-role" id="user-role-display">CASHIER</div>
+        </div>
+        <button class="logout-btn" id="logout-btn" title="ออกจากระบบ">🚪</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      
+      <!-- Top Search & Info Bar -->
+      <header class="top-bar">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="search-input" placeholder="ค้นหากาแฟ, เบเกอรี่, ชา...">
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 14px;">
+          <!-- Supabase Connection Status Pill -->
+          <button id="supabase-status-btn" class="btn-secondary" style="font-size: 0.78rem; padding: 6px 12px; display: flex; align-items: center; gap: 6px; border-color: var(--border-active);">
+            <span id="supabase-status-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; display: inline-block;"></span>
+            <span id="supabase-status-text">Supabase: Offline Mode</span>
+            <span style="font-size: 0.9rem;">⚙️</span>
+          </button>
+
+          <div id="current-time" style="font-size: 0.85rem; color: var(--accent-gold); font-weight: 600;">--:--:--</div>
+          <button id="quick-add-member-btn" class="btn-secondary" style="font-size: 0.82rem; padding: 6px 14px;">
+            + สมัครสมาชิก
+          </button>
+        </div>
+      </header>
+
+      <!-- Category Tabs (For POS View) -->
+      <div id="category-bar" class="categories-bar">
+        <button class="cat-pill active" data-category="all">☕ สินค้าทั้งหมด</button>
+        <button class="cat-pill" data-category="coffee">☕ กาแฟ (Coffee)</button>
+        <button class="cat-pill" data-category="non-coffee">🍵 Non-Coffee & ชา</button>
+        <button class="cat-pill" data-category="bakery">🥐 เบเกอรี่ & เค้ก</button>
+      </div>
+
+      <!-- VIEW 1: POS View -->
+      <section id="view-pos" class="view-container active">
+        <div class="products-grid" id="products-grid">
+          <!-- Products dynamically injected here -->
+        </div>
+      </section>
+
+      <!-- VIEW 2: Bakery Inventory & Stock Management -->
+      <section id="view-inventory" class="view-container">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+          <div>
+            <h2 style="font-size: 1.3rem; color: var(--accent-gold);">🥐 ระบบจัดการสต็อกเบเกอรี่ & กาแฟ</h2>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">จัดการจำนวนสต็อกเบเกอรี่ แจ้งเตือนสินค้าใกล้หมด และเพิ่มเมนูใหม่</p>
+          </div>
+          <button id="add-product-btn" class="btn-primary">+ เพิ่มรายการเบเกอรี่ใหม่</button>
+        </div>
+
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>รูปภาพ</th>
+              <th>ชื่อสินค้า (TH / EN)</th>
+              <th>หมวดหมู่</th>
+              <th>ราคา (บาท)</th>
+              <th>สต็อกคงเหลือ</th>
+              <th>สถานะสต็อก</th>
+              <th>การจัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="inventory-table-body">
+            <!-- Inventory Rows -->
+          </tbody>
+        </table>
+      </section>
+
+      <!-- VIEW 3: Members & Loyalty Points -->
+      <section id="view-members" class="view-container">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+          <div>
+            <h2 style="font-size: 1.3rem; color: var(--accent-gold);">⭐ ระบบสมาชิก & สะสมแต้ม (Loyalty Program)</h2>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">อัตราสะสมแต้ม: ทุกๆ 50 บาท = 1 แต้ม (10 แต้มใช้เป็นส่วนลด 50 บาท)</p>
+          </div>
+          <button id="register-member-btn" class="btn-primary">+ สมัครสมาชิกใหม่</button>
+        </div>
+
+        <div style="margin-bottom: 16px;">
+          <input type="text" id="member-search-input" class="input-field" style="max-width: 380px;" placeholder="🔍 ค้นหาสมาชิกด้วยเบอร์โทรศัพท์ หรือ ชื่อ...">
+        </div>
+
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ชื่อ-นามสกุล</th>
+              <th>เบอร์โทรศัพท์</th>
+              <th>ระดับสมาชิก (Tier)</th>
+              <th>แต้มสะสมปัจจุบัน</th>
+              <th>วันที่สมัคร</th>
+              <th>การจัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="members-table-body">
+            <!-- Members Rows -->
+          </tbody>
+        </table>
+      </section>
+
+      <!-- VIEW 4: Sales Reports & Analytics -->
+      <section id="view-reports" class="view-container">
+        <div style="margin-bottom: 20px;">
+          <h2 style="font-size: 1.3rem; color: var(--accent-gold);">📊 รายงานสรุปยอดขาย (Sales Summary)</h2>
+          <p style="font-size: 0.85rem; color: var(--text-muted);">สรุปยอดขายประจำวัน สัดส่วนยอดขายกาแฟ vs เบเกอรี่ และการใช้แต้มสะสม</p>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-icon-box">💵</div>
+            <div>
+              <div class="stat-label">ยอดขายรวมทั้งหมด</div>
+              <div class="stat-value" id="stat-total-revenue">฿0</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon-box">🧾</div>
+            <div>
+              <div class="stat-label">จำนวนออเดอร์ทั้งหมด</div>
+              <div class="stat-value" id="stat-total-orders">0 ออเดอร์</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon-box">🥐</div>
+            <div>
+              <div class="stat-label">ยอดขายเบเกอรี่รวม</div>
+              <div class="stat-value" id="stat-bakery-sales">฿0</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon-box">🎁</div>
+            <div>
+              <div class="stat-label">แต้มที่แลกใช้แล้ว</div>
+              <div class="stat-value" id="stat-points-redeemed">0 แต้ม</div>
+            </div>
+          </div>
+        </div>
+
+        <h3 style="font-size: 1.1rem; color: var(--text-main); margin-bottom: 12px; margin-top: 24px;">ประวัติการสั่งซื้อย้อนหลัง (Recent Transactions)</h3>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>รหัสออเดอร์</th>
+              <th>เวลา</th>
+              <th>รายการสินค้า</th>
+              <th>ยอดรวม (บาท)</th>
+              <th>วิธีชำระเงิน</th>
+              <th>สมาชิก</th>
+              <th>พนักงานขาย</th>
+              <th>รายละเอียด</th>
+            </tr>
+          </thead>
+          <tbody id="orders-table-body">
+            <!-- Order History Rows -->
+          </tbody>
+        </table>
+      </section>
+
+    </main>
+
+    <!-- Cart Panel (Right Side in POS View) -->
+    <aside class="cart-panel" id="cart-panel">
+      <div class="cart-header">
+        <div class="cart-title">
+          <span>🛒</span> ตะกร้าสินค้า <span id="cart-item-count-badge" style="font-size: 0.8rem; background: var(--accent-gold); color: var(--text-dark); padding: 2px 8px; border-radius: 10px;">0</span>
+        </div>
+        <button class="clear-cart-btn" id="clear-cart-btn">ล้างตะกร้า</button>
+      </div>
+
+      <!-- Selected Customer Member Status Bar -->
+      <div class="member-bar">
+        <div class="member-info-box">
+          <div class="member-avatar-mini" id="cart-member-avatar">👤</div>
+          <div class="member-details">
+            <div class="member-name" id="cart-member-name">ลูกค้าทั่วไป (ไม่ใช้แต้ม)</div>
+            <div class="member-points" id="cart-member-points">สะสมแต้มกดเลือกสมาชิก</div>
+          </div>
+        </div>
+        <button class="member-select-btn" id="select-member-btn">เลือกสมาชิก</button>
+      </div>
+
+      <!-- Cart Items Container -->
+      <div class="cart-items" id="cart-items-container">
+        <div class="empty-cart-state">
+          <div class="empty-cart-icon">☕</div>
+          <p>ยังไม่มีรายการในตะกร้า<br><span style="font-size: 0.8rem;">เลือกกาแฟหรือเบเกอรี่ทางด้านซ้าย</span></p>
+        </div>
+      </div>
+
+      <!-- Cart Summary & Checkout Button -->
+      <div class="cart-footer">
+        <div class="summary-row">
+          <span>ยอดรวมสินค้า:</span>
+          <span id="summary-subtotal">฿0</span>
+        </div>
+        
+        <div id="discount-row" class="summary-row" style="color: var(--accent-gold); display: none;">
+          <span>ส่วนลดแลกแต้ม (<span id="discount-pts-val">0</span> แต้ม):</span>
+          <span id="summary-discount">-฿0</span>
+        </div>
+
+        <div class="summary-row total">
+          <span>ยอดชำระสุทธิ:</span>
+          <span class="total-amount" id="summary-total">฿0</span>
+        </div>
+
+        <div class="points-earn-info" id="points-earn-badge">
+          ⭐ ออเดอร์นี้จะได้รับแต้มสะสม: <strong id="summary-points-earned">0</strong> แต้ม
+        </div>
+
+        <button class="checkout-btn" id="checkout-btn" disabled>
+          💳 ชำระเงิน (Checkout)
+        </button>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- MODAL 1: Product Customization (Coffee options) -->
+  <div class="modal-overlay" id="custom-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title" id="custom-product-name">ปรับแต่งกาแฟ</h3>
+        <button class="close-modal-btn" data-close-modal="custom-modal">✕</button>
+      </div>
+      
+      <div class="opt-group">
+        <label class="opt-label">ประเภทเครื่องดื่ม / อุณหภูมิ:</label>
+        <div class="opt-chips" id="temp-chips">
+          <div class="opt-chip selected" data-type="hot" data-addprice="0">🔥 ร้อน</div>
+          <div class="opt-chip" data-type="iced" data-addprice="5">🧊 เย็น (+5฿)</div>
+          <div class="opt-chip" data-type="frappe" data-addprice="15">🥤 ปั่น (+15฿)</div>
+        </div>
+      </div>
+
+      <div class="opt-group">
+        <label class="opt-label">ระดับความหวาน (Sweetness):</label>
+        <div class="opt-chips" id="sweet-chips">
+          <div class="opt-chip" data-sweet="0%">0% ไม่หวาน</div>
+          <div class="opt-chip" data-sweet="25%">25% หวานน้อยมาก</div>
+          <div class="opt-chip selected" data-sweet="50%">50% หวานน้อย (แนะนำ)</div>
+          <div class="opt-chip" data-sweet="75%">75% หวานปกติ</div>
+          <div class="opt-chip" data-sweet="100%">100% หวานมาก</div>
+        </div>
+      </div>
+
+      <div class="opt-group">
+        <label class="opt-label">เลือกประเภทนม (Milk Choice):</label>
+        <div class="opt-chips" id="milk-chips">
+          <div class="opt-chip selected" data-milk="นมสดปกติ" data-addprice="0">🥛 นมสดปกติ</div>
+          <div class="opt-chip" data-milk="นมอัลมอนด์" data-addprice="15">🥜 นมอัลมอนด์ (+15฿)</div>
+          <div class="opt-chip" data-milk="นมโอ๊ต" data-addprice="15">🌾 นมโอ๊ต Oat Milk (+15฿)</div>
+          <div class="opt-chip" data-milk="นมถั่วเหลือง" data-addprice="10">🫘 นมถั่วเหลือง (+10฿)</div>
+        </div>
+      </div>
+
+      <div class="opt-group">
+        <label class="opt-label">ท็อปปิ้งเพิ่มเติม (Toppings):</label>
+        <div class="opt-chips" id="topping-chips">
+          <div class="opt-chip" data-topping="เพิ่ม ช็อตกาแฟ" data-addprice="20">☕ ช็อตกาแฟ (+20฿)</div>
+          <div class="opt-chip" data-topping="เพิ่ม วิปครีม" data-addprice="15">🍦 วิปครีม (+15฿)</div>
+          <div class="opt-chip" data-topping="เพิ่ม คาราเมลซอส" data-addprice="10">🍯 คาราเมลซอส (+10฿)</div>
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 24px; border-top: 1px solid var(--border-color); padding-top: 16px;">
+        <div style="font-size: 1.2rem; font-weight: 700; color: var(--accent-gold);" id="custom-calculated-price">฿0</div>
+        <button class="btn-primary" id="confirm-custom-add-btn">ใส่ตะกร้าสินค้า</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Customer Member Selector & Redemption -->
+  <div class="modal-overlay" id="member-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">⭐ ค้นหาและเลือกสมาชิกสะสมแต้ม</h3>
+        <button class="close-modal-btn" data-close-modal="member-modal">✕</button>
+      </div>
+
+      <div style="margin-bottom: 16px;">
+        <input type="text" id="modal-member-search" class="input-field" placeholder="🔍 พิมพ์เบอร์โทรศัพท์ (เช่น 0812345678) หรือ ชื่อ...">
+      </div>
+
+      <div id="modal-member-list" style="display: flex; flex-direction: column; gap: 10px; max-height: 250px; overflow-y: auto; margin-bottom: 20px;">
+        <!-- Dynamically rendered list of members -->
+      </div>
+
+      <div id="points-redemption-box" style="display: none; background: rgba(245, 158, 11, 0.1); padding: 16px; border-radius: var(--radius-md); border: 1px solid var(--border-active); margin-bottom: 16px;">
+        <h4 style="color: var(--accent-gold); margin-bottom: 8px;">🎁 สิทธิพิเศษการแลกแต้ม</h4>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">สมาชิกท่านนี้มีแต้มสะสม: <strong id="selected-member-pts" style="color: var(--accent-gold);">0</strong> แต้ม</p>
+        <button id="redeem-10pts-btn" class="btn-primary" style="width: 100%; font-size: 0.9rem;">
+          ใช้ 10 แต้ม แลกส่วนลด 50 บาท
+        </button>
+      </div>
+
+      <div style="display: flex; justify-content: space-between;">
+        <button class="btn-secondary" id="clear-member-selection">ไม่ระบุสมาชิก (Guest)</button>
+        <button class="btn-primary" id="new-member-from-modal-btn">+ ลงทะเบียนสมาชิกใหม่</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: New Member Registration -->
+  <div class="modal-overlay" id="register-member-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">👤 สมัครสมาชิกใหม่</h3>
+        <button class="close-modal-btn" data-close-modal="register-member-modal">✕</button>
+      </div>
+
+      <form id="register-member-form">
+        <div style="margin-bottom: 14px;">
+          <label class="opt-label">ชื่อ-นามสกุล:</label>
+          <input type="text" id="reg-name" class="input-field" placeholder="เช่น สมชาย ใจดี" required>
+        </div>
+
+        <div style="margin-bottom: 20px;">
+          <label class="opt-label">เบอร์โทรศัพท์ (10 หลัก):</label>
+          <input type="tel" id="reg-phone" class="input-field" placeholder="เช่น 0812345678" maxlength="10" required>
+        </div>
+
+        <button type="submit" class="btn-primary" style="width: 100%;">บันทึกสมัครสมาชิก</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: Payment Flow Modal -->
+  <div class="modal-overlay" id="payment-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">💳 ชำระเงิน (Payment)</h3>
+        <button class="close-modal-btn" data-close-modal="payment-modal">✕</button>
+      </div>
+
+      <div style="text-align: center; margin-bottom: 20px; background: rgba(0,0,0,0.3); padding: 14px; border-radius: var(--radius-md);">
+        <div style="font-size: 0.85rem; color: var(--text-muted);">ยอดชำระสุทธิทั้งสิ้น</div>
+        <div style="font-size: 2rem; font-weight: 700; color: var(--accent-gold);" id="pay-total-display">฿0</div>
+      </div>
+
+      <label class="opt-label">เลือกช่องทางชำระเงิน:</label>
+      <div class="payment-grid">
+        <div class="pay-card selected" data-method="cash">
+          <span class="pay-icon">💵</span>
+          <span class="pay-name">เงินสด</span>
+        </div>
+        <div class="pay-card" data-method="promptpay">
+          <span class="pay-icon">📱</span>
+          <span class="pay-name">PromptPay QR</span>
+        </div>
+        <div class="pay-card" data-method="card">
+          <span class="pay-icon">💳</span>
+          <span class="pay-name">บัตรเครดิต</span>
+        </div>
+      </div>
+
+      <!-- Cash Payment Box -->
+      <div id="cash-payment-box">
+        <label class="opt-label">จำนวนเงินสดที่รับมา (บาท):</label>
+        <input type="number" id="cash-received-input" class="input-field" placeholder="0" min="0">
+        
+        <div class="cash-preset-grid">
+          <button class="cash-preset" data-cash="exact">พอดี</button>
+          <button class="cash-preset" data-cash="100">100</button>
+          <button class="cash-preset" data-cash="500">500</button>
+          <button class="cash-preset" data-cash="1000">1,000</button>
+        </div>
+
+        <div style="margin-top: 16px; display: flex; justify-content: space-between; font-size: 1.1rem; font-weight: 700; color: var(--success); padding: 10px; background: rgba(16, 185, 129, 0.1); border-radius: var(--radius-md);">
+          <span>เงินทอน:</span>
+          <span id="cash-change-display">฿0</span>
+        </div>
+      </div>
+
+      <!-- PromptPay Payment Box -->
+      <div id="promptpay-box" style="display: none; text-align: center; padding: 16px;">
+        <div style="background: #fff; padding: 16px; border-radius: var(--radius-md); display: inline-block; margin-bottom: 10px;">
+          <!-- SVG QR Code Simulation -->
+          <svg width="160" height="160" viewBox="0 0 100 100" fill="#000">
+            <rect width="100" height="100" fill="#fff"/>
+            <rect x="10" y="10" width="30" height="30" fill="#000"/>
+            <rect x="15" y="15" width="20" height="20" fill="#fff"/>
+            <rect x="20" y="20" width="10" height="10" fill="#000"/>
+            <rect x="60" y="10" width="30" height="30" fill="#000"/>
+            <rect x="65" y="15" width="20" height="20" fill="#fff"/>
+            <rect x="70" y="20" width="10" height="10" fill="#000"/>
+            <rect x="10" y="60" width="30" height="30" fill="#000"/>
+            <rect x="15" y="65" width="20" height="20" fill="#fff"/>
+            <rect x="20" y="70" width="10" height="10" fill="#000"/>
+            <rect x="45" y="15" width="10" height="10" fill="#000"/>
+            <rect x="45" y="45" width="15" height="15" fill="#000"/>
+            <rect x="65" y="65" width="20" height="20" fill="#000"/>
+          </svg>
+        </div>
+        <p style="font-size: 0.85rem; color: var(--text-muted);">สแกน PromptPay QR Code เพื่อชำระเงิน</p>
+      </div>
+
+      <button class="btn-primary" id="confirm-payment-btn" style="width: 100%; margin-top: 20px; font-size: 1.1rem; padding: 14px;">
+        ✅ ยืนยันการชำระเงิน & ออกใบเสร็จ
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL 5: Receipt Modal & Print -->
+  <div class="modal-overlay" id="receipt-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">🧾 ใบเสร็จรับเงิน (Receipt)</h3>
+        <button class="close-modal-btn" data-close-modal="receipt-modal">✕</button>
+      </div>
+
+      <div class="receipt-paper" id="receipt-printable">
+        <div class="receipt-header">
+          <div class="receipt-logo">☕ ESPRESSO & BAKERY POS</div>
+          <div>123 ถนนสุขุมวิท กรุงเทพมหานคร</div>
+          <div>โทร. 02-123-4567</div>
+        </div>
+
+        <div class="receipt-line">
+          <span>เลขที่ใบเสร็จ:</span>
+          <span id="rec-id">ORD-000</span>
+        </div>
+        <div class="receipt-line">
+          <span>วันที่/เวลา:</span>
+          <span id="rec-date">2026-07-25 00:00</span>
+        </div>
+        <div class="receipt-line">
+          <span>พนักงาน:</span>
+          <span id="rec-cashier">Cashier</span>
+        </div>
+
+        <div class="receipt-divider"></div>
+
+        <div id="rec-items-list">
+          <!-- Receipt items injected dynamically -->
+        </div>
+
+        <div class="receipt-divider"></div>
+
+        <div class="receipt-line">
+          <span>ยอดรวมสินค้า:</span>
+          <span id="rec-subtotal">฿0</span>
+        </div>
+        <div class="receipt-line" id="rec-discount-row" style="display:none;">
+          <span>ส่วนลดแต้มสะสม:</span>
+          <span id="rec-discount">-฿0</span>
+        </div>
+        <div class="receipt-line" style="font-weight: bold; font-size: 1rem;">
+          <span>ยอดสุทธิ (Total):</span>
+          <span id="rec-total">฿0</span>
+        </div>
+
+        <div class="receipt-divider"></div>
+
+        <div class="receipt-line">
+          <span>วิธีชำระเงิน:</span>
+          <span id="rec-method">เงินสด</span>
+        </div>
+        <div class="receipt-line" id="rec-cash-row">
+          <span>รับเงินมา:</span>
+          <span id="rec-cash">฿0</span>
+        </div>
+        <div class="receipt-line" id="rec-change-row">
+          <span>เงินทอน:</span>
+          <span id="rec-change">฿0</span>
+        </div>
+
+        <div class="receipt-divider"></div>
+
+        <div id="rec-member-box" style="text-align: center; font-size: 0.8rem;">
+          <div>สมาชิก: <span id="rec-member-name">คุณสมชาย</span></div>
+          <div>แต้มที่ได้รับออเดอร์นี้: <strong id="rec-points-earned">+0</strong> แต้ม</div>
+          <div>แต้มคงเหลือรวม: <strong id="rec-total-points">0</strong> แต้ม</div>
+        </div>
+
+        <div class="receipt-divider"></div>
+
+        <div style="text-align: center; font-size: 0.75rem;">
+          *** ขอบคุณที่ใช้บริการ ***<br>
+          Espresso Cafe - Crafted with Passion
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 12px; margin-top: 20px;">
+        <button class="btn-secondary" id="print-receipt-btn" style="flex: 1;">🖨️ พิมพ์ใบเสร็จ</button>
+        <button class="btn-primary" id="finish-order-btn" style="flex: 1;">เสร็จสิ้น (Next Order)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: Add/Edit Product Modal (For Inventory) -->
+  <div class="modal-overlay" id="product-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title" id="product-modal-title">🥐 เพิ่มรายการเบเกอรี่ใหม่</h3>
+        <button class="close-modal-btn" data-close-modal="product-modal">✕</button>
+      </div>
+
+      <form id="product-form">
+        <input type="hidden" id="prod-edit-id">
+
+        <div style="margin-bottom: 12px;">
+          <label class="opt-label">ชื่อสินค้า (ภาษาอังกฤษ):</label>
+          <input type="text" id="prod-name" class="input-field" placeholder="เช่น Butter Croissant" required>
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label class="opt-label">ชื่อสินค้า (ภาษาไทย):</label>
+          <input type="text" id="prod-nameth" class="input-field" placeholder="เช่น ครัวซองต์เนยสด" required>
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label class="opt-label">หมวดหมู่:</label>
+          <select id="prod-category" class="input-field">
+            <option value="bakery">🥐 เบเกอรี่ & เค้ก (Bakery)</option>
+            <option value="coffee">☕ กาแฟ (Coffee)</option>
+            <option value="non-coffee">🍵 Non-Coffee & ชา</option>
+          </select>
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label class="opt-label">ราคาขาย (บาท):</label>
+          <input type="number" id="prod-price" class="input-field" min="1" placeholder="65" required>
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label class="opt-label">จำนวนสต็อก (สำหรับเบเกอรี่):</label>
+          <input type="number" id="prod-stock" class="input-field" min="0" placeholder="10 (ปล่อยว่างถ้าไม่จำกัดสต็อก)">
+        </div>
+
+        <div style="margin-bottom: 20px;">
+          <label class="opt-label">URL รูปภาพ (Image URL):</label>
+          <input type="url" id="prod-image" class="input-field" placeholder="https://images.unsplash.com/...">
+        </div>
+
+        <button type="submit" class="btn-primary" style="width: 100%;">บันทึกข้อมูลสินค้า</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 7: Login System Overlay -->
+  <div class="modal-overlay active" id="login-modal">
+    <div class="modal-box" style="max-width: 400px; text-align: center;">
+      <div style="font-size: 3rem; margin-bottom: 12px;">☕</div>
+      <h2 style="color: var(--accent-gold); font-size: 1.5rem; margin-bottom: 6px;">ESPRESSO POS</h2>
+      <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 24px;">เข้าสู่ระบบจัดการร้านกาแฟและเบเกอรี่</p>
+
+      <form id="login-form">
+        <div style="margin-bottom: 14px; text-align: left;">
+          <label class="opt-label">เลือกสิทธิ์การใช้งาน (Role):</label>
+          <select id="login-role-select" class="input-field">
+            <option value="u1">☕ พนักงานขาย (Cashier)</option>
+            <option value="u2">👑 เจ้าของร้าน (Admin)</option>
+          </select>
+        </div>
+
+        <div style="margin-bottom: 20px; text-align: left;">
+          <label class="opt-label">รหัส PIN 4 หลัก:</label>
+          <input type="password" id="login-pin" class="input-field" placeholder="••••" maxlength="4" style="letter-spacing: 6px; text-align: center; font-size: 1.3rem;" required>
+        </div>
+
+        <button type="submit" class="btn-primary" style="width: 100%; padding: 12px; font-size: 1rem;">
+          เข้าสู่ระบบ (Login)
+        </button>
+      </form>
+
+      <div style="margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border-color); font-size: 0.78rem; color: var(--text-muted); text-align: left;">
+        <strong>🔑 Quick PIN สำหรับทดลอง:</strong><br>
+        • Cashier PIN: <code style="color:var(--accent-gold)">1234</code><br>
+        • Admin PIN: <code style="color:var(--accent-gold)">8888</code>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 8: Supabase Integration Settings -->
+  <div class="modal-overlay" id="supabase-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">⚡ ตั้งค่าการเชื่อมต่อ Supabase Database</h3>
+        <button class="close-modal-btn" data-close-modal="supabase-modal">✕</button>
+      </div>
+
+      <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 16px;">
+        คุณสามารถป้อน Supabase Project URL และ anon Key ทางด้านล่างนี้ ( External UI ) หรือใส่ตรงในไฟล์ <code>config.js</code> ได้เช่นกัน
+      </p>
+
+      <form id="supabase-config-form">
+        <div style="margin-bottom: 14px;">
+          <label class="opt-label">Supabase Project URL:</label>
+          <input type="url" id="supa-url-input" class="input-field" placeholder="https://xyzcompany.supabase.co">
+        </div>
+
+        <div style="margin-bottom: 20px;">
+          <label class="opt-label">Supabase Anon Public API Key:</label>
+          <textarea id="supa-key-input" class="input-field" rows="3" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."></textarea>
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-bottom: 16px;">
+          <button type="button" id="supa-test-btn" class="btn-secondary" style="flex: 1;">🔍 ทดสอบเชื่อมต่อ</button>
+          <button type="submit" class="btn-primary" style="flex: 1;">💾 บันทึกการตั้งค่า</button>
+        </div>
+
+        <button type="button" id="supa-reset-btn" class="btn-secondary" style="width: 100%; color: var(--danger); border-color: rgba(239, 68, 68, 0.3);">
+          🗑️ ล้างค่าภายนอก (ใช้ค่า Default ใน config.js)
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
